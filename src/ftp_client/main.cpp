@@ -9,11 +9,35 @@
 #include <QLocale>
 #include <QTranslator>
 
+#include <QSqlDatabase>
+#include <QDebug>
+#include <QSqlError>
+
+// 数据库连接函数
+void connectToDatabase() {
+    QSqlDatabase db = QSqlDatabase::addDatabase("QMYSQL");
+    QStringList list = QSqlDatabase::drivers();
+    qDebug() << list;
+
+    db.setHostName("localhost");  // 数据库地址
+    db.setUserName("root");        // 数据库用户名
+    db.setDatabaseName("ftp_db");  // 使用的数据库名
+    db.setPassword("root");  // 数据库密码
+    db.setPort(3306);
+
+    if (!db.open()) {
+        qDebug() << "Database connection failed: " << db.lastError().text();
+    } else {
+        qDebug() << "Database connected!";
+    }
+}
+
 //argc, argv → 命令行参数。
 int main(int argc, char *argv[])
 {
     //Qt 规定：所有 UI 程序必须先建一个 QApplication 实例，才能创建窗口。
     QApplication a(argc, argv);
+    connectToDatabase();
 
     //QTranslator：翻译器，用来加载语言包（.qm 文件）
     QTranslator translator;

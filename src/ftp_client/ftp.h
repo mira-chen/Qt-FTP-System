@@ -23,8 +23,9 @@ struct FTP_FILE_INFO
 //    bool is_dir;
 };
 
-class Ftp
+class Ftp : public QObject  // 确保继承自 QObject
 {
+     Q_OBJECT  // 必须包含 Q_OBJECT 宏
 public:
     Ftp();
     ~Ftp();
@@ -38,7 +39,7 @@ public:
     bool get(const QString& get_file,const QString& remote_file);
     bool del(const QString& file);
     QString error();
-private:
+
 
 private:
     ftplib* ftp;

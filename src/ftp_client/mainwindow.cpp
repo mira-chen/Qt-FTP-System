@@ -9,6 +9,12 @@
 #include <ftpconnectdlg.h>
 #include <QFileDialog>
 #include <QDebug>
+#include <progressdialog.h>
+#include <QSqlQuery>
+#include <QSqlError>
+#include <QFileInfo>
+#include "RecordsDialog.h"
+
 
 //右键主菜单初始化
 void MainWindow::init_menu()
@@ -74,6 +80,17 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->list_file,&QTableWidget::cellDoubleClicked,this,&MainWindow::cellDoubleClicked);
 
     init_menu();
+    // ===== 在主菜单栏添加 “查看 -> 操作记录” =====
+    QMenu *viewMenu = menuBar()->addMenu(tr("查看"));
+    QAction *viewLogsAct = new QAction(tr("操作记录"), this);
+    viewMenu->addAction(viewLogsAct);
+    connect(viewLogsAct, &QAction::triggered, this, [this]() {
+        // 非模态显示：允许同时操作主窗口；自动在关闭时释放内存
+        RecordsDialog *dlg = new RecordsDialog(this);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        dlg->show();
+    });
+    // ===== 结束 =====
 }
 
 
@@ -102,7 +119,11 @@ void MainWindow::onConnect()
 {
     FtpConnectDlg dlg;//弹出 FtpConnectDlg（输入 IP/账号/密码）。
     if(dlg.exec() != QDialog::Accepted) return;
+    FTP_DATA data = dlg.ftp_data();   // 拷贝一份
     if(!ftp.login(dlg.ftp_data())) return;//调用 ftp.login() 连接服务器。
+    // 登录成功，记录用户名
+    currentUser = data.user;  // 保存当前登录用户名
+
     ui_connect_status.setText("连接成功：" + dlg.ftp_data().host);//成功后：更新状态栏 + 获取目录列表（ftp.dir()）显示到 UI
 
     clear_ui_list();//清空ui文件列表
@@ -179,6 +200,7 @@ void MainWindow::refAction()
 
 //上传文件
 //打开 QFileDialog → 选一个文件 → 调用 ftp.put() 上传
+
 void MainWindow::putAction()
 {
     QFileDialog file(this,"上传文件");// 创建一个文件选择对话框（父窗口是 MainWindow，标题为“上传文件”）
@@ -194,6 +216,74 @@ void MainWindow::putAction()
         QMessageBox::warning(this,this->windowTitle(),"上传失败\n错误：" + ftp.error());
         return;
     }
+
+    // 上传成功 —— 准备写数据库记录
+        QFileInfo fi(files[0]);
+        QString baseName = fi.fileName();
+        qint64 size = fi.size();
+
+        // 确定用户名（请确保 currentUser 是你存放用户名的成员变量）
+        QString username = currentUser.isEmpty() ? QString("unknown") : currentUser;
+
+        // 获取默认数据库连接
+        QSqlDatabase db = QSqlDatabase::database();
+        if (!db.isValid() || !db.isOpen()) {
+            qDebug() << "Database not open or invalid. Uploaded but cannot log to DB.";
+            QMessageBox::information(this, this->windowTitle(), "上传成功！\n（警告：数据库未连接，未记录日志）");
+            clear_ui_list();
+            insert_list(ftp.dir());
+            return;
+        }
+
+        // 使用事务写入 files 和 file_logs（保证一致性）
+        bool dbOk = true;
+        if (!db.transaction()) {
+            qDebug() << "Failed to start DB transaction:" << db.lastError().text();
+            dbOk = false;
+        } else {
+            // 1) 插入 files 表
+            QSqlQuery q1;
+            q1.prepare("INSERT INTO files (filename, filesize) VALUES (:filename, :filesize)");
+            q1.bindValue(":filename", baseName);
+            q1.bindValue(":filesize", (qint64)size); // 如果 files.filesize 是 INT，注意可能溢出
+
+            if (!q1.exec()) {
+                qDebug() << "Insert files failed:" << q1.lastError().text();
+                db.rollback();
+                dbOk = false;
+            } else {
+                // 可取得刚插入的 file id（如果需要）
+                QVariant lastId = q1.lastInsertId();
+                // 2) 插入 file_logs 表
+                QSqlQuery q2;
+                q2.prepare("INSERT INTO file_logs (username, action, filename, filesize) "
+                           "VALUES (:username, 'upload', :filename, :filesize)");
+                q2.bindValue(":username", username);
+                q2.bindValue(":filename", baseName);
+                q2.bindValue(":filesize", (qint64)size);
+
+                if (!q2.exec()) {
+                    qDebug() << "Insert file_logs failed:" << q2.lastError().text();
+                    db.rollback();
+                    dbOk = false;
+                } else {
+                    // 都成功，提交事务
+                    if (!db.commit()) {
+                        qDebug() << "DB commit failed:" << db.lastError().text();
+                        db.rollback();
+                        dbOk = false;
+                    }
+                }
+            }
+        }
+
+        // 提示用户
+        if (dbOk) {
+            QMessageBox::information(this, this->windowTitle(), "上传成功！已记录数据库。");
+        } else {
+            QMessageBox::information(this, this->windowTitle(), "上传成功！\n但是写入数据库记录失败，详见调试输出。");
+        }
+
     QMessageBox::information(this,this->windowTitle(),"上传成功！");
     clear_ui_list();
     insert_list(ftp.dir());
@@ -218,6 +308,8 @@ void MainWindow::getAction()
         return;
     }
     qDebug() << files[0];// 打印用户选择的保存路径（调试用）
+    QString localPath = files[0];
+    QString remoteName = ui->list_file->item(row,6)->text();
     // 调用 ftp.get() 执行下载
         // 第一个参数：本地保存路径
         // 第二个参数：远程服务器上的文件名（取 UI 表格第 row 行第 6 列）
@@ -226,6 +318,36 @@ void MainWindow::getAction()
         QMessageBox::warning(this,this->windowTitle(),"下载失败\n错误：" + ftp.error());
         return;
     }
+
+    // ===== 下载成功 -> 写入 file_logs（最小改动 + 调试输出） =====
+    QFileInfo fi(localPath);
+    qint64 size = fi.exists() ? fi.size() : 0;
+
+    QSqlDatabase db = QSqlDatabase::database();
+    qDebug() << "DB valid:" << db.isValid() << "open:" << db.isOpen()
+             << "connectionName:" << db.connectionName()
+             << "driver:" << db.driverName();
+
+    if (db.isValid() && db.isOpen()) {
+        QSqlQuery q;
+        q.prepare("INSERT INTO file_logs (username, action, filename, filesize) "
+                  "VALUES (:username, 'download', :filename, :filesize)");
+        q.bindValue(":username", currentUser.isEmpty() ? "unknown" : currentUser);
+        q.bindValue(":filename", remoteName);
+        q.bindValue(":filesize", (qlonglong)size);
+
+        if (!q.exec()) {
+            qDebug() << "Insert file_logs (download) failed:" << q.lastError().text();
+            qDebug() << "Query lastQuery:" << q.lastQuery();
+            QMessageBox::information(this, "提示", "下载成功，但写日志失败（查看调试输出）");
+        } else {
+            qDebug() << "Insert file_logs (download) succeeded, rowsAffected:" << q.numRowsAffected();
+        }
+    } else {
+        qDebug() << "DB not open: download log not written.";
+        QMessageBox::information(this, "提示", "下载成功，但数据库未连接，未写日志。");
+    }
+    // ===== 结束写日志 =====
     QMessageBox::information(this,this->windowTitle(),"下载成功！");
 }
 
@@ -238,11 +360,31 @@ void MainWindow::delAction()
         QMessageBox::warning(this,this->windowTitle(),"没有选择删除文件");
         return;
     }
+    QString filename = get_file_name(row); // 获取要删除的文件名
     if(!ftp.del(get_file_name(row)))// 调用 ftp.del() 删除远程文件，参数是 get_file_name(row)（根据选中的行得到文件名）
     {
         QMessageBox::warning(this,this->windowTitle(),"删除失败\n错误：" + ftp.error());
         return;
     }
+    // ===== 删除成功后写入 file_logs =====
+    QSqlDatabase db = QSqlDatabase::database();
+    if (db.isValid() && db.isOpen()) {
+       QSqlQuery q;
+       q.prepare("INSERT INTO file_logs (username, action, filename, filesize) "
+                 "VALUES (:username, 'delete', :filename, :filesize)");
+       q.bindValue(":username", currentUser.isEmpty() ? "unknown" : currentUser);
+       q.bindValue(":filename", filename);
+       q.bindValue(":filesize", 0); // 删除操作无法直接获文件大小，这里填0或可拓展查询
+
+       if (!q.exec()) {
+           qDebug() << "Insert file_logs (delete) failed:" << q.lastError().text();
+       } else {
+           qDebug() << "Delete action logged successfully for" << filename;
+       }
+    } else {
+       qDebug() << "DB not open: delete log not written.";
+    }
+   // ===== 结束写日志 =====
     QMessageBox::information(this,this->windowTitle(),"删除成功！");
     clear_ui_list();
     insert_list(ftp.dir());
@@ -308,4 +450,36 @@ void MainWindow::insert_item(int row,int idx,QString item)
     //Qt::ItemIsEnabled：项是启用状态（非灰显）。
     ui->list_file->item(row,idx)->setFlags(Qt::ItemIsSelectable | Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
 }
+
+
+// 记录上传/删除操作到 file_logs
+void MainWindow::logFileAction(const QString &username,
+                              const QString &action,       // "upload" 或 "delete"
+                              const QString &filename,
+                              qint64 filesize)
+{
+    QSqlQuery query;
+    query.prepare("INSERT INTO file_logs (username, action, filename, filesize) "
+                  "VALUES (:username, :action, :filename, :filesize)");
+    query.bindValue(":username", username);
+    query.bindValue(":action", action);
+    query.bindValue(":filename", filename);
+    query.bindValue(":filesize", (int)filesize);
+    if (!query.exec()) {
+        qDebug() << "logFileAction failed:" << query.lastError().text();
+    }
+}
+
+// 可选：上传时把文件信息也写入 files 表
+void MainWindow::insertFileInfo(const QString &filename, qint64 filesize)
+{
+    QSqlQuery query;
+    query.prepare("INSERT INTO files (filename, filesize) VALUES (:filename, :filesize)");
+    query.bindValue(":filename", filename);
+    query.bindValue(":filesize", (int)filesize);
+    if (!query.exec()) {
+        qDebug() << "insertFileInfo failed:" << query.lastError().text();
+    }
+}
+
 

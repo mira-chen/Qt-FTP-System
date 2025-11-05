@@ -80,6 +80,7 @@ bool Ftp::cdup()
     return ftp->Cdup();
 }
 
+
 bool Ftp::put(const QString &local_file)
 {
     // 本地文件必须存在

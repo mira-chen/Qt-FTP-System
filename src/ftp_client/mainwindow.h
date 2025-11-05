@@ -2,6 +2,7 @@
 #define MAINWINDOW_H
 
 #include "ftp.h"
+#include "RecordsDialog.h"
 
 #include <QLabel>
 #include <QMainWindow>
@@ -22,6 +23,11 @@ public:
 public:
     void timerEvent(QTimerEvent *e);
     void closeEvent(QCloseEvent* e);
+    void MainWindow::logFileAction(const QString &username,
+                                  const QString &action,       // "upload" 或 "delete"
+                                  const QString &filename,
+                                  qint64 filesize);
+    void MainWindow::insertFileInfo(const QString &filename, qint64 filesize);
 public slots:
     void onConnect();
     void cellDoubleClicked(int row, int idx);
@@ -40,6 +46,7 @@ private:
     void insert_list(const std::vector<FTP_FILE_INFO>& list);
     void insert_row(int row,const FTP_FILE_INFO& info);
     void insert_item(int row,int idx,QString item);
+
 private:
     Ui::MainWindow *ui;
     QLabel ui_connect_status;
@@ -47,5 +54,6 @@ private:
     QLabel ui_cur_time;
     int timer1;
     Ftp ftp;
+    QString currentUser; // 当前登录用户名
 };
 #endif // MAINWINDOW_H

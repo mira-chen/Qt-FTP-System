@@ -1,4 +1,4 @@
-QT       += core gui
+QT       += core gui sql concurrent
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
@@ -10,17 +10,22 @@ DEFINES += NOLFS
 #INCLUDEPATH += $$PWD/openssl/include
 
 SOURCES += \
+    RecordsDialog.cpp \
     ftp.cpp \
     ftpconnectdlg.cpp \
     main.cpp \
-    mainwindow.cpp
+    mainwindow.cpp \
+    progressdialog.cpp
 
 HEADERS += \
+    RecordsDialog.h \
     ftp.h \
     ftpconnectdlg.h \
-    mainwindow.h
+    mainwindow.h \
+    progressdialog.h
 
 FORMS += \
+    RecordsDialog.ui \
     ftpconnectdlg.ui \
     mainwindow.ui
 

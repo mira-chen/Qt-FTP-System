@@ -18,6 +18,7 @@ public:
     ~FtpConnectDlg();
 public:
     FTP_DATA ftp_data();
+    bool insertUserToDatabase(const QString &host, const QString &user, const QString &pass);
 public slots:
     void onConnect();
 private:

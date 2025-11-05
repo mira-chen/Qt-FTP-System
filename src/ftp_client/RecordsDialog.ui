@@ -1,0 +1,71 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>RecordsDialog</class>
+ <widget class="QDialog" name="RecordsDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>905</width>
+    <height>564</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>操作记录查看</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+    <item>
+      <layout class="QHBoxLayout" name="horizontalLayout">
+        <item>
+          <widget class="QLineEdit" name="lineEdit_search">
+            <property name="placeholderText">
+              <string>输入用户名筛选</string>
+            </property>
+          </widget>
+        </item>
+        <item>
+          <widget class="QComboBox" name="comboBox_action">
+            <item>
+              <property name="text"><string>All</string></property>
+            </item>
+            <item>
+              <property name="text"><string>upload</string></property>
+            </item>
+            <item>
+              <property name="text"><string>download</string></property>
+            </item>
+            <item>
+              <property name="text"><string>delete</string></property>
+            </item>
+          </widget>
+        </item>
+        <item>
+          <widget class="QPushButton" name="btn_apply">
+            <property name="text"><string>筛选</string></property>
+          </widget>
+        </item>
+        <item>
+          <widget class="QPushButton" name="btn_clear">
+            <property name="text"><string>清除</string></property>
+          </widget>
+        </item>
+        <item>
+          <widget class="QPushButton" name="btn_refresh">
+            <property name="text"><string>刷新</string></property>
+          </widget>
+        </item>
+        <item>
+          <widget class="QPushButton" name="btn_export">
+            <property name="text"><string>导出 CSV</string></property>
+          </widget>
+        </item>
+      </layout>
+    </item>
+    <item>
+      <widget class="QTableView" name="tableView_logs"/>
+    </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
